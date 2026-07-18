@@ -5,6 +5,7 @@ from typing import Any, Sequence
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
+from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
@@ -23,6 +24,28 @@ def prior_positive_rate(y_train) -> float:
 def prior_predict(y_train) -> float:
     """Alias used by the plan; same as prior_positive_rate."""
     return prior_positive_rate(y_train)
+
+
+class _PandasNAToObject(BaseEstimator, TransformerMixin):
+    """Coerce pandas StringDtype / pd.NA to object + np.nan for sklearn imputers."""
+
+    def fit(self, X, y=None):  # noqa: ANN001
+        return self
+
+    def transform(self, X):  # noqa: ANN001
+        if isinstance(X, pd.DataFrame):
+            out = X.copy()
+            for col in out.columns:
+                s = out[col]
+                out[col] = s.astype(object).where(s.notna(), np.nan)
+            return out
+        arr = np.asarray(X, dtype=object)
+        # replace pd.NA / None with np.nan for dense object arrays
+        mask = pd.isna(arr)
+        if mask.any():
+            arr = arr.copy()
+            arr[mask] = np.nan
+        return arr
 
 
 def fit_logreg(
@@ -53,6 +76,8 @@ def fit_logreg(
     if cat_cols:
         cat_pipe = Pipeline(
             steps=[
+                # sklearn SimpleImputer cannot handle pandas StringDtype / pd.NA
+                ("as_object", _PandasNAToObject()),
                 ("imputer", SimpleImputer(strategy="most_frequent")),
                 (
                     "ohe",
