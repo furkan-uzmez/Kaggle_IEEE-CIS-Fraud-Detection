@@ -1,0 +1,37 @@
+# data & artifacts
+data/raw/*
+!data/raw/.gitkeep
+data/interim/*
+!data/interim/.gitkeep
+data/splits/*
+!data/splits/.gitkeep
+outputs/*
+!outputs/.gitkeep
+*.csv
+*.parquet
+!**/sample*.csv
+
+# python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# notebooks noise
+.ipynb_checkpoints/
+**/.ipynb_checkpoints/
+
+# env / secrets
+.env
+.kaggle/
+**/kaggle.json
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/
