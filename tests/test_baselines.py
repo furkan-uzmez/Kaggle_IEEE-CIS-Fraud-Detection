@@ -13,6 +13,30 @@ def test_prior_constant_score_between_0_and_1():
     assert prior_positive_rate(y) == 0.25
 
 
+def test_fit_logreg_handles_pandas_string_dtype_with_pd_na():
+    """Regression: sklearn SimpleImputer fails on pandas StringDtype / pd.NA.
+
+    Real interim data uses structural_clean string dtype; object/None fixtures
+    would not catch a revert of _PandasNAToObject in the cat pipeline.
+    """
+    from ieee_fraud.models.baselines import fit_logreg
+
+    X = pd.DataFrame(
+        {
+            "amt": [10.0, 20.0, 30.0, 40.0],
+            "product": pd.Series(["W", pd.NA, "C", "W"], dtype="string"),
+        }
+    )
+    y = np.array([0, 1, 0, 1])
+
+    pipe = fit_logreg(X, y, cat_cols=["product"], num_cols=["amt"], seed=0, max_iter=200)
+    proba = pipe.predict_proba(X)[:, 1]
+
+    assert proba.shape == (4,)
+    assert np.isfinite(proba).all()
+    assert np.all((proba >= 0.0) & (proba <= 1.0))
+
+
 def test_run_experiment_missing_interim_clear_error(tmp_path: Path):
     from ieee_fraud.models.train_run import run_experiment
 
