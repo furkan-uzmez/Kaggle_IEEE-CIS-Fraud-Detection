@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import joblib
 import numpy as np
 import pandas as pd
 import yaml
@@ -21,6 +22,9 @@ from ieee_fraud.config import (
 from ieee_fraud.eval.metrics import binary_ranking_metrics
 from ieee_fraud.features.registry import build_features
 from ieee_fraud.models.baselines import fit_lgbm, fit_logreg, prior_positive_rate
+
+MODEL_ARTIFACT_NAME = "model.joblib"
+FEATURE_COLUMNS_NAME = "feature_columns.json"
 
 
 def _resolve_path(path_like: str | Path) -> Path:
@@ -132,6 +136,70 @@ def _write_artifacts(
     preds.to_csv(run_dir / "oof_or_val_predictions.csv", index=False)
     with open(run_dir / "run_metadata.json", "w", encoding="utf-8") as f:
         json.dump(metadata, f, indent=2)
+
+
+def save_model_artifact(
+    run_dir: Path,
+    *,
+    model: Any,
+    model_name: str,
+    feature_columns: list[str],
+    cat_cols: list[str],
+    num_cols: list[str],
+    prior: float | None,
+    feature_groups: list[str] | None,
+    feature_exclude: list[str],
+) -> Path:
+    """Persist fitted model + scoring metadata under the run directory.
+
+    Artifact is a joblib dict loadable by ``load_model_artifact`` / predict.
+    Also writes ``feature_columns.json`` for human inspection without loading
+    the full model blob.
+    """
+    run_dir.mkdir(parents=True, exist_ok=True)
+    if ID_COL in feature_columns or TARGET_COL in feature_columns:
+        raise RuntimeError(
+            f"{ID_COL}/{TARGET_COL} must never appear in saved feature_columns"
+        )
+    payload: dict[str, Any] = {
+        "model": model,
+        "model_name": model_name,
+        "feature_columns": list(feature_columns),
+        "cat_cols": list(cat_cols),
+        "num_cols": list(num_cols),
+        "prior": prior,
+        "feature_groups": list(feature_groups) if feature_groups else None,
+        "feature_exclude": list(feature_exclude),
+    }
+    model_path = run_dir / MODEL_ARTIFACT_NAME
+    joblib.dump(payload, model_path)
+    with open(run_dir / FEATURE_COLUMNS_NAME, "w", encoding="utf-8") as f:
+        json.dump(list(feature_columns), f, indent=2)
+    return model_path
+
+
+def load_model_artifact(run_dir: Path | str) -> dict[str, Any]:
+    """Load ``model.joblib`` written by ``run_experiment`` / ``save_model_artifact``."""
+    run_dir = Path(run_dir)
+    model_path = run_dir / MODEL_ARTIFACT_NAME
+    if not model_path.is_file():
+        raise FileNotFoundError(
+            f"Missing model artifact at {model_path.as_posix()}. "
+            "Train first via scripts/train.py so outputs/runs/<run_id>/model.joblib exists."
+        )
+    artifact = joblib.load(model_path)
+    if not isinstance(artifact, dict):
+        raise ValueError(
+            f"Model artifact must be a dict payload, got {type(artifact)!r} "
+            f"at {model_path.as_posix()}"
+        )
+    required = {"model_name", "feature_columns"}
+    missing = required - set(artifact)
+    if missing:
+        raise ValueError(
+            f"Model artifact missing keys {sorted(missing)} at {model_path.as_posix()}"
+        )
+    return artifact
 
 
 def run_experiment(config: dict[str, Any]) -> dict[str, Any]:
@@ -302,6 +370,21 @@ def run_experiment(config: dict[str, Any]) -> dict[str, Any]:
     # config snapshot for the run dir (repo-relative paths preferred in dump)
     config_dump = dict(config)
     _write_artifacts(run_dir, config_dump, metrics_out, preds, metadata)
+    model_path = save_model_artifact(
+        run_dir,
+        model=model,
+        model_name=model_name,
+        feature_columns=feature_cols,
+        cat_cols=cat_cols,
+        num_cols=num_cols,
+        prior=prior,
+        feature_groups=list(feature_groups) if feature_groups else None,
+        feature_exclude=feature_exclude,
+    )
+    metadata["model_artifact"] = model_path.name
+    # re-write metadata so model_artifact key is persisted
+    with open(run_dir / "run_metadata.json", "w", encoding="utf-8") as f:
+        json.dump(metadata, f, indent=2)
 
     return {
         "run_id": run_id,
@@ -309,6 +392,7 @@ def run_experiment(config: dict[str, Any]) -> dict[str, Any]:
         "metrics": metrics_out,
         "feature_columns": feature_cols,
         "model": model_name,
+        "model_path": model_path.as_posix(),
     }
 
 
