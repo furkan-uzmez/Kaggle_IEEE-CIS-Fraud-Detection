@@ -21,10 +21,18 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="Path to experiment YAML (repo-relative or absolute)",
     )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="Override config seed (for multi-seed finalist evaluation)",
+    )
     args = parser.parse_args(argv)
 
     try:
         config = load_config(args.config)
+        if args.seed is not None:
+            config["seed"] = int(args.seed)
         result = run_experiment(config)
     except FileNotFoundError as exc:
         print(f"error: {exc}", file=sys.stderr)

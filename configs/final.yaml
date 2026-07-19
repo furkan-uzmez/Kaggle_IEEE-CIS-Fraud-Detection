@@ -1,0 +1,26 @@
+# Locked finalist after Phase 2 smoke HPO (random search) + multi-seed check.
+# Source study: outputs/hpo/lgbm_phase2_hpo_smoke (n_trials=5, smoke=true).
+# Multi-seed (42,43,44) roc_auc mean≈0.844 std≈0.004 — stable enough to lock.
+# NOTE: smoke HPO is NOT comparable to full-data Phase 1 baselines; re-run
+# without --smoke (or larger n_trials) before competition submission.
+
+run_id: final_lgbm
+model: lightgbm
+seed: 42
+data:
+  interim_path: data/interim/train_joined.parquet
+  splits_dir: data/splits
+feature_groups:
+  - base
+  - identity
+feature_exclude:
+  - TransactionID
+  - isFraud
+smoke: false
+smoke_rows: 5000
+lightgbm:
+  n_estimators: 200
+  learning_rate: 0.09778350115178162
+  num_leaves: 97
+  min_child_samples: 81
+  feature_fraction: 0.5640568163377729

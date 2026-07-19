@@ -1,0 +1,46 @@
+# LightGBM random-search HPO on fixed time-ordered validation (manifests).
+# Objective: maximize val ROC-AUC; always log PR-AUC.
+# Do not use competition test for selection.
+
+study_name: lgbm_phase2_hpo
+n_trials: 20
+seed: 42
+smoke: false
+smoke_rows: 5000
+multi_seed: [42, 43, 44]
+
+data:
+  interim_path: data/interim/train_joined.parquet
+  splits_dir: data/splits
+
+feature_groups:
+  - base
+  - identity
+
+feature_exclude:
+  - TransactionID
+  - isFraud
+
+# Fixed LightGBM kwargs (not searched)
+lightgbm_fixed:
+  n_estimators: 200
+  # device: gpu  # enable when CUDA build available
+  # use_scale_pos_weight: true
+
+search_space:
+  learning_rate:
+    type: loguniform
+    low: 0.01
+    high: 0.2
+  num_leaves:
+    type: int
+    low: 16
+    high: 128
+  min_child_samples:
+    type: int
+    low: 10
+    high: 100
+  feature_fraction:
+    type: float
+    low: 0.5
+    high: 1.0
