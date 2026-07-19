@@ -1,184 +1,212 @@
 # IEEE-CIS Fraud Detection
 
-Leakage-safe, local tabular pipeline for the [IEEE-CIS Fraud Detection](https://www.kaggle.com/c/ieee-fraud-detection) competition (portfolio / research use).
+Leakage-safe, reproducible tabular modeling pipeline for the [IEEE-CIS Fraud Detection competition](https://www.kaggle.com/c/ieee-fraud-detection). The repository is intended for portfolio and research use: it documents time-aware validation, fraud-focused metrics, feature-group experiments, lightweight hyperparameter search, and competition-test prediction.
 
-## Problem
+## What this project does
 
-- **Target:** `isFraud` (binary)
-- **Primary metric:** ROC-AUC (selection and reporting)
-- **Always log:** PR-AUC (class imbalance context)
-- **Do not use:** Accuracy for model selection
-- Competition test has **no labels** — claims use CV / OOF / holdout only
+- Joins the competition's transaction and identity tables.
+- Uses `TransactionDT` for time-ordered train/validation/test splits.
+- Excludes `TransactionID` from model features.
+- Provides prior, logistic-regression, and LightGBM baselines.
+- Tracks ROC-AUC and PR-AUC rather than accuracy for this imbalanced problem.
+- Supports feature-group experiments, random-search HPO, finalist training, and submission generation.
 
-### Phase 1 contract (frozen)
+## Requirements
 
-| Item | Decision |
-|------|----------|
-| Unit of observation | One transaction (`TransactionID`) |
-| Target | `isFraud` ∈ {0, 1} |
-| Primary metric | **ROC-AUC** |
-| Secondary metric | **PR-AUC** (always log; rare-event guardrail) |
-| Forbidden for selection | Accuracy |
-| Split | Time-ordered holdout on `TransactionDT` (train earlier → validation later) |
-| Feature exclusion | Never use `TransactionID` as a model feature |
-| GBDT missing values | Native NaN (no premature imputation for LightGBM/XGBoost in Phase 1) |
-| Preprocess | Stateful steps only inside train folds / sklearn `Pipeline` |
+- Python 3.11 or newer
+- [uv](https://docs.astral.sh/uv/)
+- Sufficient local storage and memory for the Kaggle data and intermediate parquet files
+- Kaggle access to download the IEEE-CIS competition data
 
-Same contract is recorded in `notebooks/01_data_understanding.ipynb`.
+The optional `gpu-xgb` dependency group is available for experiments that use GPU-enabled XGBoost. The current Phase 1–2 pipeline uses LightGBM and does not require a GPU.
 
-## Data placement
-
-Place competition files under `data/raw/` (not committed). Either copy the CSVs or **symlink** them from a local extraction directory:
-
-```text
-data/raw/
-  train_transaction.csv
-  train_identity.csv
-  test_transaction.csv
-  test_identity.csv
-  sample_submission.csv
-```
-
-Example symlink layout (optional):
-
-```bash
-# after extracting the Kaggle zip somewhere under the repo, e.g. data/ieee-fraud-detection/
-ln -sfn ../ieee-fraud-detection/train_transaction.csv data/raw/train_transaction.csv
-ln -sfn ../ieee-fraud-detection/train_identity.csv    data/raw/train_identity.csv
-ln -sfn ../ieee-fraud-detection/test_transaction.csv  data/raw/test_transaction.csv
-ln -sfn ../ieee-fraud-detection/test_identity.csv     data/raw/test_identity.csv
-ln -sfn ../ieee-fraud-detection/sample_submission.csv data/raw/sample_submission.csv
-```
-
-## Install
-
-Requires [uv](https://github.com/astral-sh/uv) and Python ≥ 3.11.
+## Installation
 
 ```bash
 uv sync --extra dev
 ```
 
-Optional GPU XGBoost extra:
+Optional GPU XGBoost dependencies:
 
 ```bash
 uv sync --extra dev --extra gpu-xgb
 ```
 
-## Reproduce Phase 1
+No environment variables or API keys are required by the repository. Never commit `kaggle.json`, `.env` files, or other credentials.
 
-After data is in `data/raw/`:
+## Quick start
+
+Run the test suite after installation:
 
 ```bash
-# 1) Join + structural clean + time-ordered split manifests
-uv run python scripts/prepare_data.py
+uv run pytest -q
+```
 
-# 2) Baseline portfolio (metrics → outputs/runs/<run_id>/metrics.json)
+Then download the competition files from Kaggle and place them under `data/raw/`. The expected files are:
+
+```text
+data/raw/
+├── train_transaction.csv
+├── train_identity.csv
+├── test_transaction.csv
+├── test_identity.csv
+└── sample_submission.csv
+```
+
+The data is intentionally not committed. After the files are available, prepare the joined data and time-aware split manifests:
+
+```bash
+uv run python scripts/prepare_data.py
+```
+
+This writes the local intermediate dataset under `data/interim/` and split ID manifests under `data/splits/`.
+
+## Data access and usage restrictions
+
+The raw data comes from the [IEEE-CIS Fraud Detection Kaggle competition](https://www.kaggle.com/c/ieee-fraud-detection). Download it directly from Kaggle and follow the competition's current terms and license. Do not redistribute the raw CSV files, local extraction archive, split data containing private copies of the dataset, or generated model artifacts that embed restricted data.
+
+The repository contains code, configuration, tests, notebooks, and aggregate experiment documentation. `data/raw/`, `data/interim/`, `data/splits/`, and `outputs/` are excluded through `.gitignore` and must remain out of public commits.
+
+## Reproduction workflow
+
+### Phase 1: baseline portfolio
+
+After running `prepare_data.py`, train the three baseline configurations:
+
+```bash
 uv run python scripts/train.py --config configs/experiments/001_prior_baseline.yaml
 uv run python scripts/train.py --config configs/experiments/002_logreg_base.yaml
 uv run python scripts/train.py --config configs/experiments/003_lgbm_base.yaml
 ```
 
-Validation is the **time-ordered holdout** from `data/splits/` (`n_train=413378`, `n_val=88581`). Competition test has no labels.
+Metrics are written to `outputs/runs/<run_id>/metrics.json`. The validation protocol is a time-ordered holdout from `data/splits/` (`n_train=413378`, `n_val=88581`). The competition test set has no labels, so it is never used for model selection or metric calculation.
 
 ### Smoke pre-flight
 
-Before a long full train (especially GBDT), set `smoke: true` in the experiment YAML (uses `smoke_rows`, default `5000`) and run once:
+Before a long full-data training run, set `smoke: true` in the selected experiment YAML and run it once:
 
 ```bash
-# edit configs/experiments/003_lgbm_base.yaml → smoke: true
 uv run python scripts/train.py --config configs/experiments/003_lgbm_base.yaml
-# on success, set smoke: false and re-run for the portfolio metric
 ```
 
-Smoke subsamples after time-sort so the pipeline, artifact paths, and metric write path are exercised without a full-data train.
+Smoke mode uses the configured `smoke_rows` value, currently `5000`, and exercises the pipeline and artifact-writing paths on a smaller time-sorted sample. Set `smoke: false` before producing the full-data result.
 
-### Phase 1 baseline metrics
+### Phase 2: feature groups, HPO, and prediction
 
-Holdout metrics from `outputs/runs/*/metrics.json` (full data, `smoke: false`):
-
-| run_id | model | ROC-AUC | PR-AUC |
-|--------|-------|---------|--------|
-| 001_prior_baseline | prior | 0.500000 | 0.034341 |
-| 002_logreg_base | logreg | 0.844758 | 0.425078 |
-| 003_lgbm_base | lightgbm | 0.917827 | 0.577974 |
-
-Primary selection metric is **ROC-AUC**; **PR-AUC** is always logged. Do not rank models by Accuracy.
-
-## Reproduce Phase 2
-
-Phase 2 adds feature groups (`base` / `identity` / stub `history`), random-search HPO, multi-seed finalist lock, full-data final train, and competition-test predict.
+Run the identity feature-group experiment:
 
 ```bash
-# 0) Same prepare as Phase 1 (if not already done)
-uv run python scripts/prepare_data.py
-
-# 1) Feature-group experiment (base + identity vs Phase 1 all-columns LGBM)
 uv run python scripts/train.py --config configs/experiments/004_lgbm_identity.yaml
+```
 
-# 2) HPO on fixed time-ordered validation (prefer full data before LB)
-#    Quick smoke study (params currently locked into configs/final.yaml):
-uv run python scripts/tune.py --config configs/tuning/lightgbm.yaml --smoke --n-trials 5 --study-name lgbm_phase2_hpo_smoke
-#    Full-data re-tune (recommended before a serious leaderboard push):
+Run a quick HPO smoke study:
+
+```bash
+uv run python scripts/tune.py \
+  --config configs/tuning/lightgbm.yaml \
+  --smoke \
+  --n-trials 5 \
+  --study-name lgbm_phase2_hpo_smoke
+```
+
+For a serious leaderboard submission, re-tune on the full data before locking `configs/final.yaml`:
+
+```bash
 uv run python scripts/tune.py --config configs/tuning/lightgbm.yaml
-
-# 3) Finalist train (writes model.joblib under outputs/runs/final_lgbm/)
 uv run python scripts/train.py --config configs/final.yaml
-
-# 4) Competition test → outputs/submission.csv (no labels / no metrics on test)
 uv run python scripts/predict.py --config configs/final.yaml
 ```
 
-### Feature groups
+The final training command writes `outputs/runs/final_lgbm/model.joblib` and metrics. The prediction command writes `outputs/submission.csv`; it does not calculate test metrics because the competition test set is unlabeled.
+
+## Current validation results
+
+The values below are local holdout results, not Kaggle leaderboard scores. They were produced with `smoke: false`.
+
+### Phase 1 baselines
+
+| Run | Model | ROC-AUC | PR-AUC |
+| --- | --- | ---: | ---: |
+| `001_prior_baseline` | Prior | 0.500000 | 0.034341 |
+| `002_logreg_base` | Logistic regression | 0.844758 | 0.425078 |
+| `003_lgbm_base` | LightGBM | 0.917827 | 0.577974 |
+
+### Phase 2 finalist
+
+| Run | Model | ROC-AUC | PR-AUC | Features |
+| --- | --- | ---: | ---: | ---: |
+| `final_lgbm` | LightGBM | 0.923366 | 0.603556 | 433 |
+
+The Phase 2 finalist parameters were selected by a smoke HPO study with five trials on an early time slice. The reported full-data holdout metrics are real, but the parameters should be re-tuned on full data before treating the result as a serious leaderboard submission.
+
+## Modeling contract
+
+| Item | Decision |
+| --- | --- |
+| Unit of observation | One transaction (`TransactionID`) |
+| Target | `isFraud` in `{0, 1}` |
+| Primary metric | ROC-AUC |
+| Secondary metric | PR-AUC, always logged for class-imbalance context |
+| Forbidden selection metric | Accuracy |
+| Split | Time-ordered by `TransactionDT` |
+| Feature exclusion | `TransactionID` is never a model feature |
+| GBDT missing values | Native NaN; no premature global imputation |
+| Stateful preprocessing | Inside training folds or an sklearn `Pipeline` |
+
+The contract and its rationale are also recorded in `notebooks/01_data_understanding.ipynb`.
+
+## Feature groups
 
 | Group | Role |
-|-------|------|
-| `base` | Transaction-side columns (excludes ID, target, identity) |
-| `identity` | `id_*`, Device*, `has_identity` when present |
-| `history` | Stub (empty) — reserved for future time-safe aggregations |
+| --- | --- |
+| `base` | Transaction-side columns, excluding ID, target, and identity columns |
+| `identity` | `id_*`, `Device*`, and `has_identity` when available |
+| `history` | Empty stub reserved for future time-safe aggregations |
 
-Configured via `feature_groups` in experiment / tuning / final YAML. When omitted, training keeps Phase 1 “all non-excluded columns” behavior.
+Feature groups are configured in the experiment, tuning, and final YAML files. If no groups are specified, training preserves the Phase 1 behavior of using all non-excluded columns.
 
-### Phase 2 finalist metrics
-
-Holdout metrics from `outputs/runs/final_lgbm/metrics.json` (full data, `smoke: false`, seed 42, `feature_groups: [base, identity]`):
-
-| run_id | model | ROC-AUC | PR-AUC | n_features |
-|--------|-------|---------|--------|------------|
-| final_lgbm | lightgbm | 0.923366 | 0.603556 | 433 |
-
-Primary selection metric is **ROC-AUC**; **PR-AUC** is always logged. Do not rank models by Accuracy.
-
-**Honesty note:** hyperparameters in `configs/final.yaml` come from a **smoke HPO** study (`n_trials=5`, early-time ~5k/1k subsample under `outputs/hpo/lgbm_phase2_hpo_smoke/`). Full-data finalist metrics above are real, but params were **not** selected on the full training set. **Re-tune on full data** (`scripts/tune.py` without `--smoke`) and re-lock `configs/final.yaml` before a serious leaderboard push.
-
-**Ensemble:** not implemented (optional Task 13). Single-model LightGBM finalist only.
-
-Analysis notebooks: `notebooks/03_model_analysis.ipynb`, `notebooks/04_final_results.ipynb` (report-only; no training loops).
-
-## Structure
+## Repository layout
 
 ```text
 .
 ├── configs/
-│   ├── experiments/       # YAML experiment configs (baselines + identity)
-│   ├── final.yaml         # locked finalist
-│   └── tuning/            # HPO search spaces
+│   ├── experiments/       # Baseline and feature-group YAML configurations
+│   ├── final.yaml         # Locked finalist configuration
+│   └── tuning/            # LightGBM search space
 ├── data/
-│   ├── raw/               # competition CSVs (gitignored; copy or symlink)
-│   ├── interim/           # cleaned joins
-│   └── splits/            # time-aware train/valid/test ID manifests
-├── notebooks/             # decision / analysis notebooks
-├── outputs/               # metrics, models, HPO, plots (gitignored)
-├── scripts/               # CLI: prepare, train, tune, predict
-├── src/ieee_fraud/        # package
-└── tests/
+│   ├── raw/               # Local Kaggle files; not committed
+│   ├── interim/           # Local joined/cleaned parquet; not committed
+│   └── splits/            # Local time-aware ID manifests; not committed
+├── notebooks/             # Data understanding and model analysis
+├── outputs/               # Local metrics, models, HPO results, and submissions
+├── scripts/               # Data preparation, training, tuning, and prediction CLIs
+├── src/ieee_fraud/        # Reusable package code
+├── tests/                 # Regression and pipeline tests
+├── pyproject.toml         # Project metadata and dependencies
+└── uv.lock                # Reproducible dependency lockfile
 ```
 
-## Notes
+## Development
 
-- Never use `TransactionID` as a feature (`feature_exclude` + hard guard in `train_run` / `predict_run`).
-- Time-aware splits via `TransactionDT`; do not rely on shuffle-only KFold as the sole protocol.
-- Stateful preprocessing only inside train folds / sklearn `Pipeline`.
-- GBDT models use **native NaN** (no premature imputation for LightGBM/XGBoost).
-- Paths resolve from `ieee_fraud.config.PROJECT_ROOT` (repo-relative); avoid absolute machine paths in notebooks or committed outputs.
-- Competition test is unlabeled: never use it for model selection or metrics.
-- YAGNI: no MLflow, full CI, or ensemble in Phase 1–2; HPO is lightweight NumPy random search (no Optuna).
+Install the development dependencies and run the checks:
+
+```bash
+uv sync --extra dev
+uv run pytest -q
+uv run ruff check .
+```
+
+The package uses a `src/` layout and tests import it through the project configuration. Keep data-dependent outputs local and do not commit generated files, credentials, or private absolute paths.
+
+## Security and public-release notes
+
+- Never commit Kaggle credentials, `.env` files, raw competition data, model files, or local experiment outputs.
+- Run secret scanning on the full Git history before publishing, not only on the current working tree.
+- Review executed notebook outputs for local paths, user identifiers, and data samples before release.
+- Report security issues privately to the repository owner rather than opening a public issue with sensitive details.
+
+## License and citation
+
+This repository does not currently include a `LICENSE` or `CITATION.cff` file. Add an explicit code license before presenting the repository as open source. The IEEE-CIS dataset remains subject to Kaggle's competition terms and is not licensed by this repository.
+
+If you use this project, cite the repository and the [IEEE-CIS Fraud Detection competition](https://www.kaggle.com/c/ieee-fraud-detection).
