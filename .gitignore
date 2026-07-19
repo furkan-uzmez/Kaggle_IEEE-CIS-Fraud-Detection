@@ -11,10 +11,6 @@ outputs/*
 *.parquet
 !**/sample*.csv
 
-# large local competition extract (not committed)
-data/ieee-fraud-detection/
-data/ieee-fraud-detection.zip
-
 # python
 .venv/
 __pycache__/
@@ -40,6 +36,11 @@ build/
 .idea/
 .vscode/
 
-# agent / local session
-.agent/
+# agent / local session (user)
+.agent
 .superpowers/
+
+# local paths user chose to keep untracked
+data
+docs
+kaggle_competation_pages
