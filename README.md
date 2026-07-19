@@ -207,6 +207,6 @@ The package uses a `src/` layout and tests import it through the project configu
 
 ## License and citation
 
-This repository does not currently include a `LICENSE` or `CITATION.cff` file. Add an explicit code license before presenting the repository as open source. The IEEE-CIS dataset remains subject to Kaggle's competition terms and is not licensed by this repository.
+The code in this repository is licensed under the [MIT License](LICENSE). The IEEE-CIS dataset remains subject to Kaggle's competition terms and is not licensed by this repository.
 
 If you use this project, cite the repository and the [IEEE-CIS Fraud Detection competition](https://www.kaggle.com/c/ieee-fraud-detection).
