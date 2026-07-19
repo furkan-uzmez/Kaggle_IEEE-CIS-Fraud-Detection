@@ -19,6 +19,7 @@ from ieee_fraud.config import (
     TIME_COL,
 )
 from ieee_fraud.eval.metrics import binary_ranking_metrics
+from ieee_fraud.features.registry import build_features
 from ieee_fraud.models.baselines import fit_lgbm, fit_logreg, prior_positive_rate
 
 
@@ -178,14 +179,33 @@ def run_experiment(config: dict[str, Any]) -> dict[str, Any]:
 
     train_df, val_df = _maybe_smoke(train_df, val_df, smoke=smoke, smoke_rows=smoke_rows)
 
-    feature_cols, num_cols, cat_cols = _infer_feature_columns(train_df, feature_exclude)
+    y_train = train_df[TARGET_COL].to_numpy()
+    y_val = val_df[TARGET_COL].to_numpy()
+
+    # Optional Phase 2 feature groups; when absent, keep Phase 1 all-columns behavior.
+    feature_groups = config.get("feature_groups")
+    if feature_groups:
+        X_train = build_features(train_df, list(feature_groups))
+        X_val = build_features(val_df, list(feature_groups))
+        # Align val columns to train (missing identity cols → NaN for GBDT-native)
+        for col in X_train.columns:
+            if col not in X_val.columns:
+                X_val[col] = pd.NA
+        X_val = X_val[list(X_train.columns)]
+        feature_cols, num_cols, cat_cols = _infer_feature_columns(
+            X_train, feature_exclude=list(feature_exclude)
+        )
+        X_train = X_train[feature_cols]
+        X_val = X_val[feature_cols]
+    else:
+        feature_cols, num_cols, cat_cols = _infer_feature_columns(train_df, feature_exclude)
+        X_train = train_df[feature_cols]
+        X_val = val_df[feature_cols]
+
     if ID_COL in feature_cols:
         raise RuntimeError(f"{ID_COL} must never appear in the feature matrix")
-
-    X_train = train_df[feature_cols]
-    y_train = train_df[TARGET_COL].to_numpy()
-    X_val = val_df[feature_cols]
-    y_val = val_df[TARGET_COL].to_numpy()
+    if TARGET_COL in feature_cols:
+        raise RuntimeError(f"{TARGET_COL} must never appear in the feature matrix")
 
     prior: float | None = None
     model: Any = None
@@ -270,6 +290,7 @@ def run_experiment(config: dict[str, Any]) -> dict[str, Any]:
         "n_val": int(len(val_df)),
         "n_features": int(len(feature_cols)),
         "feature_exclude": feature_exclude,
+        "feature_groups": list(feature_groups) if feature_groups else None,
         "num_cols": num_cols,
         "cat_cols": cat_cols,
         "smoke": smoke,
