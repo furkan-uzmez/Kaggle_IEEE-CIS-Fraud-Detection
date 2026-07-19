@@ -11,6 +11,10 @@ outputs/*
 *.parquet
 !**/sample*.csv
 
+# large local competition extract (not committed)
+data/ieee-fraud-detection/
+data/ieee-fraud-detection.zip
+
 # python
 .venv/
 __pycache__/
@@ -35,3 +39,7 @@ build/
 .DS_Store
 .idea/
 .vscode/
+
+# agent / local session
+.agent/
+.superpowers/
