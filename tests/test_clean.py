@@ -11,6 +11,7 @@ def test_structural_clean_does_not_impute_medians():
 def test_drop_constant_columns():
     df = pd.DataFrame({"const": [1, 1, 1], "vary": [1, 2, 3]})
     out = drop_constant_columns(df, exclude=["const"])  # exclude keeps protected cols if desired
+    assert "const" in out.columns
     # default: drop columns with nunique <= 1 among non-excluded
     out2 = drop_constant_columns(df, exclude=[])
     assert "const" not in out2.columns

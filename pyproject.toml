@@ -27,6 +27,11 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/ieee_fraud"]
 
+[tool.ruff]
+# Notebook cells intentionally manipulate sys.path and contain exploratory code;
+# production code and tests remain covered by the repository-wide Ruff check.
+extend-exclude = ["notebooks"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]

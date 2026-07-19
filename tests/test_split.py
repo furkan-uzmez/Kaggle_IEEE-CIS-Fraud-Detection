@@ -17,7 +17,7 @@ def test_time_ordered_split_is_chronological():
         val_frac=0.2,
         test_frac=0.2,
     )
-    train_ids, val_ids, test_ids = parts["train"], parts["validation"], parts["test"]
+    train_ids, val_ids = parts["train"], parts["validation"]
     train_max = df.set_index("TransactionID").loc[train_ids, "TransactionDT"].max()
     val_min = df.set_index("TransactionID").loc[val_ids, "TransactionDT"].min()
     assert train_max <= val_min
